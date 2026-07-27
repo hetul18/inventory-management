@@ -1,7 +1,9 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from datetime import datetime, timedelta
+import threading
 from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
 
 app = FastAPI(title="Factory Inventory Management System")
@@ -80,6 +82,8 @@ class Order(BaseModel):
     actual_delivery: Optional[str] = None
     warehouse: Optional[str] = None
     category: Optional[str] = None
+    order_type: Optional[str] = None
+    lead_time_days: Optional[int] = None
 
 class DemandForecast(BaseModel):
     id: str
@@ -89,6 +93,8 @@ class DemandForecast(BaseModel):
     forecasted_demand: int
     trend: str
     period: str
+    unit_cost: Optional[float] = None
+    lead_time_days: Optional[int] = None
 
 class BacklogItem(BaseModel):
     id: str
@@ -119,6 +125,20 @@ class CreatePurchaseOrderRequest(BaseModel):
     unit_cost: float
     expected_delivery_date: str
     notes: Optional[str] = None
+
+class RestockOrderLine(BaseModel):
+    item_sku: str = Field(min_length=1, max_length=32)
+    quantity: int = Field(gt=0, le=1_000_000)
+
+class CreateRestockOrderRequest(BaseModel):
+    items: List[RestockOrderLine] = Field(min_length=1, max_length=50)
+    budget: Optional[float] = Field(default=None, ge=0)
+
+# Guards id generation + append against concurrent POSTs sharing the threadpool
+_orders_lock = threading.Lock()
+
+def _forecast_by_sku(sku: str) -> Optional[dict]:
+    return next((f for f in demand_forecasts if f["item_sku"] == sku), None)
 
 # API endpoints
 @app.get("/")
@@ -160,6 +180,70 @@ def get_order(order_id: str):
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     return order
+
+@app.post("/api/restocking/orders", response_model=Order, status_code=201)
+def create_restock_order(request: CreateRestockOrderRequest):
+    """Create a restocking order from a set of SKU/quantity pairs, re-priced from the server's own forecast data"""
+    # Merge duplicate SKUs before pricing
+    merged_quantities: dict = {}
+    for line in request.items:
+        merged_quantities[line.item_sku] = merged_quantities.get(line.item_sku, 0) + line.quantity
+
+    order_items = []
+    total_value = 0.0
+    max_lead_time = 0
+
+    for sku, quantity in merged_quantities.items():
+        forecast = _forecast_by_sku(sku)
+        if not forecast:
+            raise HTTPException(status_code=400, detail=f"Unknown SKU: {sku}")
+        if forecast.get("unit_cost") is None:
+            raise HTTPException(status_code=400, detail=f"SKU {sku} has no unit cost")
+
+        unit_price = forecast["unit_cost"]
+        lead_time = forecast.get("lead_time_days") or 0
+        subtotal = round(unit_price * quantity, 2)
+
+        order_items.append({
+            "sku": sku,
+            "name": forecast["item_name"],
+            "quantity": quantity,
+            "unit_price": unit_price
+        })
+        total_value += subtotal
+        max_lead_time = max(max_lead_time, lead_time)
+
+    total_value = round(total_value, 2)
+
+    if request.budget is not None and total_value > request.budget:
+        raise HTTPException(status_code=400, detail="Recomputed total exceeds supplied budget")
+
+    order_date = datetime.now().replace(microsecond=0)
+    expected_delivery = order_date + timedelta(days=max_lead_time)
+
+    with _orders_lock:
+        next_id = max((int(o["id"]) for o in orders), default=0) + 1
+        new_order = {
+            "id": str(next_id),
+            "order_number": f"RST-{order_date.year}-{next_id:04d}",
+            "customer": "Internal Restocking",
+            "items": order_items,
+            "status": "Processing",
+            "order_date": order_date.isoformat(),
+            "expected_delivery": expected_delivery.isoformat(),
+            "total_value": total_value,
+            "order_type": "restocking",
+            "lead_time_days": max_lead_time
+        }
+        orders.append(new_order)
+
+    return new_order
+
+@app.get("/api/restocking/orders", response_model=List[Order])
+def get_restock_orders():
+    """Get submitted restocking orders, newest first. No filters - ignores the global filter bar."""
+    restock_orders = [o for o in orders if o.get("order_type") == "restocking"]
+    return sorted(restock_orders, key=lambda o: o["order_date"], reverse=True)
 
 @app.get("/api/demand", response_model=List[DemandForecast])
 def get_demand_forecasts():
@@ -279,6 +363,11 @@ def get_monthly_trends():
     months = {}
 
     for order in orders:
+        if order.get('order_type') == 'restocking':
+            # Restock orders carry 2026 dates that would create a lone bucket
+            # next to the seeded 2025-only data, reading as a -99.9% MoM swing
+            continue
+
         order_date = order.get('order_date', '')
         if not order_date:
             continue
