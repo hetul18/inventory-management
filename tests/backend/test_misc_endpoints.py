@@ -65,6 +65,29 @@ class TestDemandEndpoints:
                 assert percent_change < 2.0, \
                     f"Item {item['item_name']} has {percent_change:.2f}% change, expected < 2%"
 
+    def test_demand_forecasts_have_cost_and_lead_time(self, client):
+        """Test that every forecast exposes unit_cost and lead_time_days (guards model/JSON drift)."""
+        response = client.get("/api/demand")
+        data = response.json()
+
+        for forecast in data:
+            assert "unit_cost" in forecast
+            assert "lead_time_days" in forecast
+            assert isinstance(forecast["unit_cost"], (int, float))
+            assert isinstance(forecast["lead_time_days"], int)
+
+    def test_psu_501_cost_matches_inventory(self, client):
+        """Test that PSU-501's forecast unit_cost matches its inventory.json counterpart."""
+        demand_response = client.get("/api/demand")
+        demand_data = demand_response.json()
+        psu_forecast = next(f for f in demand_data if f["item_sku"] == "PSU-501")
+
+        inventory_response = client.get("/api/inventory")
+        inventory_data = inventory_response.json()
+        psu_inventory = next(i for i in inventory_data if i["sku"] == "PSU-501")
+
+        assert psu_forecast["unit_cost"] == psu_inventory["unit_cost"]
+
     def test_demand_forecast_has_new_items(self, client):
         """Test that new demand forecast items exist."""
         response = client.get("/api/demand")

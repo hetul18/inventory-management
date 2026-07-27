@@ -6,6 +6,8 @@ export default {
     orders: 'Orders',
     finance: 'Finance',
     demandForecast: 'Demand Forecast',
+    restocking: 'Restocking',
+    reports: 'Reports',
     companyName: 'Catalyst Components',
     subtitle: 'Inventory Management System'
   },
@@ -112,6 +114,8 @@ export default {
     onTimeDelivery: 'On-Time Delivery',
     itemsCount: '{count} items',
     quantity: 'Qty',
+    submittedOrders: 'Submitted Orders',
+    leadTimeDays: '{days} days',
     table: {
       orderNumber: 'Order Number',
       orderId: 'Order ID',
@@ -125,7 +129,8 @@ export default {
       totalValue: 'Total Value',
       status: 'Status',
       expectedDelivery: 'Expected Delivery',
-      actualDelivery: 'Actual Delivery'
+      actualDelivery: 'Actual Delivery',
+      leadTime: 'Lead Time'
     }
   },
 
@@ -185,6 +190,54 @@ export default {
       change: 'Change',
       trend: 'Trend',
       period: 'Period'
+    }
+  },
+
+  // Restocking
+  restocking: {
+    title: 'Restocking',
+    description: 'Build a recommended restock plan from the demand forecast and submit it for ordering',
+    ignoresFilters: 'This tab ignores the global filters and always uses the full demand forecast',
+    budget: {
+      title: 'Budget',
+      full: 'Full Plan',
+      max: 'Max',
+      allocated: 'Allocated',
+      remaining: 'Remaining'
+    },
+    stats: {
+      itemsSelected: 'Items Selected',
+      unitsToOrder: 'Units to Order',
+      totalCost: 'Total Cost',
+      budgetRemaining: 'Budget Remaining'
+    },
+    recommendations: {
+      title: 'Recommendations'
+    },
+    table: {
+      sku: 'SKU',
+      itemName: 'Item Name',
+      currentDemand: 'Current Demand',
+      forecastedDemand: 'Forecasted Demand',
+      shortfall: 'Shortfall',
+      unitCost: 'Unit Cost',
+      subtotal: 'Subtotal',
+      leadTime: 'Lead Time',
+      status: 'Status'
+    },
+    itemStatus: {
+      selected: 'Selected',
+      overBudget: 'Over Budget'
+    },
+    submit: {
+      title: 'Place Order',
+      summary: 'Ordering {count} items for {total}, arriving in {days} days',
+      button: 'Place Order',
+      newPlan: 'Start New Plan',
+      success: 'Order {orderNumber} placed: {count} items, {total}, arriving in {days} days',
+      noRestockNeeded: 'No restocking needed - all forecasts are within current demand',
+      belowCheapest: 'Budget is below the cheapest item ({cost})',
+      error: 'Failed to submit order'
     }
   },
 
